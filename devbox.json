@@ -1,0 +1,40 @@
+{
+  "$schema":     "https://raw.githubusercontent.com/jetify-com/devbox/0.18.4/.schema/devbox.schema.json",
+  "description": "Toolchain of the test-government lab: gh for the organisation's repositories; helm, kubeconform, yq and shellcheck to gate and package the lab chart (charts/test-government-lab); a JDK 25 to build the Mobile-ID mock's jar kubectl and argocd to drive and inspect the deployment on the stack's kind cluster. Cluster, registry, build sidecar and credentials are the launcher's, not this file's.",
+  "packages": {
+    "gh":              "latest",
+    "kubernetes-helm": "4.3.2",
+    "kubectl":         "1.37.2",
+    "kubeconform":     "0.8.0",
+    "argocd":          "3.5.6",
+    "yq-go":           "4.54.1",
+    "jq":              "1.8.2",
+    "shellcheck":      "0.11.0",
+    "gitleaks":        "latest",
+    "temurin-bin-25":  "25.0.5.1",
+    "docker-client":   "29.9.3"
+  },
+  "env": {
+    "MID_HOME": "$PWD/../mobile-id-mock",
+    "PKI_HOME": "$PWD/../ee-eid-test-pki",
+    "TSL_HOME": "$PWD/../TSL-test-server",
+    "SID_HOME": "$PWD/../SID-mock",
+    "LAB_APP":  "test-government-lab"
+  },
+  "shell": {
+    "scripts": {
+      "ci":            "scripts/ci.sh",
+      "lint":          "scripts/lint.sh",
+      "check-scripts": "scripts/check-scripts.sh",
+      "build-mid":     "scripts/build-mid.sh",
+      "build-id":      "scripts/build-id.sh",
+      "push":          "scripts/push.sh \"$@\"",
+      "sync":          "argocd app sync \"$LAB_APP\" --prune $ARGOCD_OPTS >/dev/null && scripts/app-wait.sh \"$LAB_APP\" \"${WAIT:-300}\"",
+      "app-wait":      "scripts/app-wait.sh \"$LAB_APP\" \"${WAIT:-300}\"",
+      "app-status":    "argocd app get \"$LAB_APP\" $ARGOCD_OPTS",
+      "smoke":         "scripts/smoke.py \"$@\"",
+      "standards-fetch": "scripts/standards-fetch.sh \"$@\"",
+      "versions":      "java -version 2>&1 | head -1; helm version --short; kubectl version --client; kubeconform -v; argocd version --client --short; yq --version; jq --version; shellcheck --version | sed -n 2p"
+    }
+  }
+}

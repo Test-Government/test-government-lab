@@ -1,0 +1,77 @@
+# The stack's kind cluster. The launcher's Argo CD Application test-government-lab renders the
+# chart with this file on top of values.yaml (tools/kind-stack.sh: `valueFiles:
+# [values-kind.yaml]`).
+
+ee-eid-test-pki:
+  image:
+    # Built from the Dockerfile of the ee-eid-test-pki checkout in the session's Docker daemon
+    # and pushed to the stack registry by the launcher's build sidecar; the tag is the one
+    # scripts/push.sh stamps here in the copy it packages. The chart refuses to render the
+    # placeholder.
+    repository: jail-test-government-registry:5000/ee-eid-test-pki
+    tag: set-by-push
+  service:
+    # The jail reaches the PKI through the kind node: http://<cluster>-control-plane:<port>.
+    # Nothing publishes these ports beyond the kind network.
+    type: NodePort
+    nodePorts:
+      http: 31080
+      ocsp: 31081
+      management: 31082
+      metrics: 31084
+
+mobile-id-mock:
+  image:
+    # Built by the launcher's build sidecar from the mock's shadow jar (Paketo buildpacks) and
+    # pushed to the stack registry; the tag is the build id scripts/push.sh stamps here in the
+    # copy it packages. The chart refuses to render the placeholder.
+    repository: jail-test-government-registry:5000/mobile-id-mock
+    tag: set-by-push
+  # A Paketo image is not the image of the mock's Dockerfile:
+  # - its process starts through the buildpacks' launcher, which computes the JVM's memory
+  #   regions from the container's memory limit and refuses to start below their sum: hence a
+  #   limit, and a thread count that fits a mock (the launcher assumes 250 threads);
+  # - its user is the run image's, and its files belong to the user the sidecar built as. The
+  #   chart's own user id (65532) stays: every file of the image is world-readable, and the
+  #   process writes only to /tmp, which the chart mounts.
+  extraEnv:
+    - name: BPL_JVM_THREAD_COUNT
+      value: "50"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      memory: 768Mi
+  service:
+    # http://<cluster>-control-plane:30080/mid-api from the jail.
+    type: NodePort
+    nodePort: 30080
+
+sid-mock:
+  image:
+    # Built from the Dockerfile of the SID-mock checkout in the session's Docker daemon and
+    # pushed to the stack registry by the launcher's build sidecar, under the lab's own name
+    # with a tag that says what it is (sid-mock-…), as the trust list server's image is. The
+    # tag is the one scripts/push.sh stamps here in the copy it packages. The chart refuses to
+    # render without a tag. The store's image is pulled by the kind node from Docker Hub.
+    repository: jail-test-government-registry:5000/test-government-lab
+    tag: ""
+  service:
+    # http://<cluster>-control-plane:30666/smart-id-rp/v2/ from the jail.
+    type: NodePort
+    nodePort: 30666
+
+tsl-test-server:
+  image:
+    # Built from the Dockerfile of the TSL-test-server checkout in the session's Docker daemon
+    # and pushed to the stack registry by the launcher's build sidecar, under the lab's own
+    # name with a tag that says what it is (tsl-test-server-…): the registry takes no
+    # repository tsl-test-server. The tag is the one scripts/push.sh stamps here in the copy
+    # it packages. The chart refuses to render the placeholder.
+    repository: jail-test-government-registry:5000/test-government-lab
+    tag: set-by-push
+  service:
+    # http://<cluster>-control-plane:31083/<list> from the jail.
+    type: NodePort
+    nodePort: 31083

@@ -1,0 +1,144 @@
+# Defaults of the lab chart: the components as they run on any cluster, addressed inside the
+# cluster only. What belongs to the stack's kind cluster (node ports, the stack registry) is in
+# values-kind.yaml, the file the launcher's Argo CD Application selects.
+
+# Test-Government/ee-eid-test-pki from its own chart (helm/ee-eid-test-pki in the checkout next
+# to this lab): CA certificates, CRLs and trust bundles on 8080, one OCSP responder per CA on
+# 8081, the management API on 8082. The management API has no authentication: whoever reaches it
+# issues and revokes certificates and gets their private keys. The keys are that chart's: its
+# README and values.yaml are the reference. It has no default image tag: values-kind.yaml names
+# the image.
+ee-eid-test-pki:
+  enabled: true
+  # The Service and Deployment name, whatever the release is called. The mock's pki.baseUrl
+  # below names it, and so do the addresses in every certificate the PKI issues
+  # (http://eid-test-pki.<namespace>.svc:8080 and :8081, the chart's default).
+  fullnameOverride: eid-test-pki
+  # Every component serves its metrics whatever is set here. The lab switches on the
+  # annotations a Prometheus without the Operator reads (prometheus.io/scrape, port, path):
+  # the kind cluster has no ServiceMonitor CRD, and scripts/smoke.py reads the endpoints itself.
+  metrics: &scraped
+    podAnnotations:
+      enabled: true
+  config:
+    # Responders sign with a delegated responder certificate, as the real ones do, which
+    # DigiDoc4j-based relying parties require. The image's own default is the CA key.
+    OCSP_SIGNER: delegated
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+  tests:
+    # Not rendered, for the reason given at mobile-id-mock.tests below.
+    enabled: false
+
+# Test-Government/mobile-id-mock from its own chart (helm/mobile-id-mock in the checkout next to
+# this lab). The keys are that chart's: its README and values.yaml are the reference.
+mobile-id-mock:
+  enabled: true
+  # The Service and Deployment name, whatever the release is called.
+  fullnameOverride: mobile-id-mock
+  metrics: *scraped
+  pki:
+    # The PKI's Service in the same namespace. pki.ca stays the chart's default.
+    baseUrl: http://eid-test-pki:8082
+  tests:
+    # The chart's `helm test` pod is not rendered: Argo CD applies the manifests without a Helm
+    # release, so nothing here could run `helm test`. scripts/smoke.py asks the same two
+    # addresses from outside the pod.
+    enabled: false
+
+# Test-Government/SID-mock (Smart-ID relying party API v2) from its own chart (helm/sid-mock in
+# the checkout next to this lab), with the chart's own Valkey as its session store. The keys
+# are that chart's: its README and values.yaml are the reference. A checkout's chart has no
+# default image tag: values-kind.yaml names the image.
+sid-mock:
+  enabled: true
+  # The Service and Deployment name, whatever the release is called; the store is sid-mock-redis.
+  fullnameOverride: sid-mock
+  metrics: *scraped
+  config:
+    # The PKI's management API in the same namespace: the mock takes every user's certificate
+    # and key from it (CA community-eidq2024e), not from the keystores built into its image.
+    # Restart the mock after the PKI's pod was replaced: it keeps what it fetched.
+    pki-url: http://eid-test-pki:8082
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  redis:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+  tests:
+    # Not rendered, for the reason given at mobile-id-mock.tests above. scripts/smoke.py asks
+    # the same address from outside the pod.
+    enabled: false
+
+# Test-Government/TSL-test-server from its own chart (helm/tsl-test-server in the checkout next
+# to this lab): trust lists made from templates and signed when the pod starts. The keys are
+# that chart's: its README and values.yaml are the reference. It has no default image tag:
+# values-kind.yaml names the image.
+tsl-test-server:
+  enabled: true
+  # The Service and Deployment name, whatever the release is called. The list of lists below
+  # names it: TSL_BASE_URL is http://tsl-test-server.<namespace>.svc:8080, the chart's default.
+  fullnameOverride: tsl-test-server
+  metrics: *scraped
+  config:
+    # The server's own application.yml: a list of lists that points at one trusted list, both
+    # signed with the repository's public example key (examples/README.md of the checkout,
+    # which is where the password is from), and one file served as it is.
+    content: |
+      tsl:
+        base-url: ${TSL_BASE_URL}
+        trust-list-factory:
+          template-factory: ee.test_gov.tsl.server.template.PlaceholderValueProcessingTemplateFactory
+          signer: ee.test_gov.tsl.server.signature.DefaultTrustedListSigner
+          media-type-resolver: ee.test_gov.tsl.server.processor.ApplicationXmlMediaTypeResolver
+        trust-lists:
+          - serve-as: lotl.xml
+            signer: &signer
+              key-alias: ec
+              keystore: file:/etc/tsl/keys/signer.keystore.p12
+              keystore-password: changeit
+              signature-parameters-builder: ee.test_gov.tsl.server.signature.TrustedListV5SignatureParametersBuilderFactory
+              signature-digest-algorithm: SHA384
+            template:
+              source: file:/etc/tsl/templates/test-lotl-EE-4.xml.template
+              placeholder-mappings:
+                '[{TSL_VERSION_IDENTIFIER}]': '5'
+                '[{OTHER_TSL_CERTIFICATE_B64}]': file:/etc/tsl/keys/signer.truststore.p12|alias:ec|pass:changeit
+                '[{OTHER_TSL_LOCATION}]': ${tsl.base-url}/EE_T.xml
+              placeholder-processors:
+                '[{OTHER_TSL_CERTIFICATE_B64}]': ee.test_gov.tsl.server.processor.KeyStoreResourceToBase64CertificateMapper
+          - serve-as: EE_T.xml
+            signer: *signer
+            template:
+              source: file:/etc/tsl/templates/test-tl-EE_T-30.xml.template
+              placeholder-mappings:
+                '[{TSL_VERSION_IDENTIFIER}]': '5'
+          # No signer and no mapping: the file's own bytes.
+          - serve-as: as-it-is.xml
+            template:
+              source: file:/etc/tsl/templates/as-it-is.xml
+  # The files the configuration names are not written here: scripts/stage-chart.sh puts them
+  # into the staged copy of this file from examples/ of the TSL-test-server checkout
+  # (templates.files, templates.binaryFiles, keystores.files).
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  tests:
+    # Not rendered, for the reason given at mobile-id-mock.tests above. scripts/smoke.py asks
+    # the same address from outside the pod.
+    enabled: false

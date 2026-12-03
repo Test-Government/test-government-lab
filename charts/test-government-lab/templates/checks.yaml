@@ -1,0 +1,9 @@
+{{- /*
+Refusals that belong to no object of the chart.
+*/}}
+{{- range $name := list "ee-eid-test-pki" "mobile-id-mock" "tsl-test-server" }}
+{{- $component := index $.Values $name }}
+{{- if and $component.enabled (eq (dig "image" "tag" "" $component | toString) "set-by-push") }}
+{{- fail (printf "%s.image.tag is the placeholder set-by-push: scripts/push.sh stamps the tag over it in the copy it packages. To render by hand, add --set-string %s.image.tag=<tag>." $name $name) }}
+{{- end }}
+{{- end }}

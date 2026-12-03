@@ -1,0 +1,4 @@
+#!/bin/sh
+# The gate before a push: this repository takes direct pushes to main, so nothing else runs
+# before the commits are public. Wire it once per clone: git config core.hooksPath githooks
+exec devbox run ci

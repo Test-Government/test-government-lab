@@ -1,0 +1,15 @@
+# The whole of this repository's CI: what it does is the repository's own `devbox run ci`
+# (devbox.json, scripts/ci.sh), run by the organisation's shared job.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: Test-Government/.github/.github/workflows/ci.yml@main

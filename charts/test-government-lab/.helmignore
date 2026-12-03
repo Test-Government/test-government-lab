@@ -1,0 +1,8 @@
+# Kept out of the package. Nothing under pki-overlay/ may match a pattern here: an ignored file
+# is also invisible to the templates that turn that directory into ConfigMaps.
+.DS_Store
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
