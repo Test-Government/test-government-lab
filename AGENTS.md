@@ -143,7 +143,7 @@ organisation's own `.github` repository.
 
 | Path | Branch | Note |
 |---|---|---|
-| `mobile-id-mock` | `main` | Mobile-ID mock; `main` publishes a candidate image and chart to ghcr.io on every push that passes its gates |
+| `mobile-id-mock` | `main` | Mobile-ID mock; every merge to `main` that passes its gates is a release: image `vx.y.z` and chart `x.y.z` on ghcr.io, no git tag |
 | `SID-mock` | `master` | Smart-ID RP API **v2** mock. No new work; nobody maintains it, it gets fixed if it breaks for someone still using it |
 | `smart-id-mock` | `develop` | Smart-ID RP API v3 mock; `main` holds only the licence, the code is on `develop`. Has its own `CLAUDE.md` |
 | `ee-eid-test-pki` | `main` | Test PKI; has its own `CLAUDE.md` |
