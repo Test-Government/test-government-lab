@@ -13,10 +13,14 @@ with the mock's own accounts (its README, "Accounts and outcomes"):
                  and trust bundle answer; the Smart-ID mock (SID-mock, API v2) lists its
                  accounts, completes a certificate choice of one of its OK accounts with a
                  certificate of the lab PKI, and ends an authentication of a refusing
-                 account USER_REFUSED; the trust list server (TSL-test-server) serves a signed
+                 account USER_REFUSED; the Smart-ID v3 mock (smart-id-mock) is given the lab
+                 PKI's management API, answers /health and its OpenAPI document, lists its
+                 accounts, ends a notification authentication of a refusing account
+                 USER_REFUSED and answers 404 for a session it does not have;
+                 the trust list server (TSL-test-server) serves a signed
                  list of lists that points at its own signed trusted list, and one file byte
                  for byte as the checkout has it; every component serves its metrics in
-                 the Prometheus text format under the names the four share (the request
+                 the Prometheus text format under the names the five share (the request
                  histogram, CPU and memory of the process, and what each holds: sessions,
                  open status polls, requests to the PKI, issued identities), a request
                  moves the request counter, and the pods carry the prometheus.io annotations
@@ -26,6 +30,8 @@ with the mock's own accounts (its README, "Accounts and outcomes"):
                  own pod (kubectl exec); the mock's CertificateProfileSpec runs against the
                  lab PKI, in the lab's copy of the mock (scripts/build-mid.sh). It fails until
                  the PKI that runs has the Mobile-ID issuer the mock is configured with.
+                 The Smart-ID v3 mock answers the signing certificate of one of its OK
+                 accounts, and the certificate names the lab PKI's issuer.
 
 Nothing here calls SK's DEMO service: every address is the kind node's.
 
@@ -51,6 +57,12 @@ PKI_CHART = "ee-eid-test-pki"
 # label app.kubernetes.io/component.
 SID = "sid-mock"
 SID_STORE = "sid-mock-redis"
+# The Smart-ID mock of API v3: another program than the v2 one, one Deployment, no store. Its
+# accounts are the mock's own list (TestAccounts in its repository); the relying party is read
+# from the Deployment's environment, as the Mobile-ID mock's is.
+SID3 = "smart-id-mock"
+SID3_OK = "PNOEE-40504040001-DEM2-Q"
+SID3_REFUSED = "PNOEE-30403039917-MOCK-Q"
 # The trust list server, and the file of its checkout that the lab serves as it is
 # (scripts/stage-chart.sh puts it into the chart's values).
 TSL = "tsl-test-server"
@@ -87,13 +99,13 @@ def kubectl(*args, stdin=None, check=True):
     return done
 
 
-def request(method, url, body=None):
+def request(method, url, body=None, timeout=60):
     """Returns (status, body text). An HTTP error status is an answer, not an exception."""
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"} if body is not None else {}
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        with OPENER.open(req, timeout=60) as answer:
+        with OPENER.open(req, timeout=timeout) as answer:
             return answer.status, answer.read().decode(errors="replace")
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode(errors="replace")
@@ -142,10 +154,10 @@ def node_port(ns, service, port_name):
     fail(f"Service {service} has no port {port_name}")
 
 
-def mock_environment(ns):
-    deployment = json.loads(kubectl("--namespace", ns, "get", "deployment", MOCK, "--output", "json").stdout)
-    container = deployment["spec"]["template"]["spec"]["containers"][0]
-    print(f"the mock's pod runs {container['image']}")
+def mock_environment(ns, deployment=MOCK, what="the mock"):
+    spec = json.loads(kubectl("--namespace", ns, "get", "deployment", deployment, "--output", "json").stdout)
+    container = spec["spec"]["template"]["spec"]["containers"][0]
+    print(f"{what}'s pod runs {container['image']}")
     return {entry["name"]: entry.get("value", "") for entry in container.get("env", [])}
 
 
@@ -233,6 +245,60 @@ def smart_id_mock(sid):
     print("a session that does not exist: 404")
 
 
+def smart_id_v3_mock(sid3, env):
+    """The Smart-ID v3 mock without a certificate: nothing here makes it ask the PKI."""
+    if env.get("PKI_BASE_URL") != f"http://{PKI}:8082":
+        fail(f"the Smart-ID v3 mock's PKI_BASE_URL is {env.get('PKI_BASE_URL')!r}, not the lab PKI's management API")
+    print(f"PKI_BASE_URL is {env['PKI_BASE_URL']}: the lab PKI")
+    status, text = request("GET", f"{sid3}/health")
+    expect("the Smart-ID v3 mock's /health", status, text, 200, status="ok")
+    status, text = request("GET", f"{sid3}/openapi.json")
+    expect("the Smart-ID v3 mock's /openapi.json", status, text, 200)
+    paths = json.loads(text).get("paths", {})
+    if not any(path.startswith("/smart-id-rp/v3/") for path in paths):
+        fail("the Smart-ID v3 mock's /openapi.json describes no path under /smart-id-rp/v3/")
+    status, text = request("GET", f"{sid3}/admin/accounts")
+    expect("the Smart-ID v3 mock's /admin/accounts", status, text, 200)
+    accounts = json.loads(text).get("accounts", [])
+    results = {account.get("documentNumber"): account.get("endResult") for account in accounts}
+    if results.get(SID3_OK) != "OK" or results.get(SID3_REFUSED) != "USER_REFUSED":
+        fail(f"/admin/accounts does not list {SID3_OK} as OK and {SID3_REFUSED} as USER_REFUSED")
+    print(f"/health, /openapi.json ({len(paths)} paths), /admin/accounts ({len(accounts)} accounts)")
+    rp = {"relyingPartyUUID": env.get("RP_UUID", ""), "relyingPartyName": env.get("RP_NAME", "")}
+    status, text = request("POST", f"{sid3}/smart-id-rp/v3/authentication/notification/document/{SID3_REFUSED}", rp)
+    expect(f"Smart-ID v3 authentication of {SID3_REFUSED}", status, text, 200)
+    session = json.loads(text).get("sessionID")
+    if not session:
+        fail(f"Smart-ID v3 authentication of {SID3_REFUSED} answered no sessionID: {text}")
+    status, text = request("GET", f"{sid3}/smart-id-rp/v3/session/{session}?timeoutMs=20000")
+    answer = expect(f"status of the Smart-ID v3 authentication of {SID3_REFUSED}", status, text, 200, state="COMPLETE")
+    if answer.get("result", {}).get("endResult") != "USER_REFUSED":
+        fail(f"Smart-ID v3 authentication of {SID3_REFUSED}: result is {answer.get('result')!r}, expected endResult USER_REFUSED")
+    if answer.get("cert") or answer.get("signature"):
+        fail(f"the refused Smart-ID v3 authentication of {SID3_REFUSED} carries a certificate or a signature")
+    print(f"Smart-ID v3 authentication of {SID3_REFUSED}: USER_REFUSED")
+    status, text = request("GET", f"{sid3}/smart-id-rp/v3/session/00000000-0000-0000-0000-000000000000")
+    expect("a Smart-ID v3 session that does not exist", status, text, 404)
+    print("a session that does not exist: 404")
+
+
+def smart_id_v3_certificate(sid3, env):
+    """The signing certificate of an OK account: the mock asks the lab PKI for it, and the PKI
+    makes two RSA-6144 keys for an identity it has not seen, inside this one request: it gets
+    five minutes."""
+    status, text = request("POST", f"{sid3}/smart-id-rp/v3/signature/certificate/{SID3_OK}",
+                           {"relyingPartyUUID": env.get("RP_UUID", ""), "relyingPartyName": env.get("RP_NAME", "")},
+                           timeout=300)
+    answer = expect(f"Smart-ID v3 certificate of {SID3_OK}", status, text, 200, state="OK")
+    certificate = answer.get("cert") or {}
+    if not certificate.get("value"):
+        fail(f"the Smart-ID v3 certificate of {SID3_OK} has no value")
+    # The issuer's name stands in the certificate as text, as for the v2 mock's.
+    if SID_ISSUER.encode() not in base64.b64decode(certificate["value"]):
+        fail(f"the Smart-ID v3 certificate of {SID3_OK} does not name {SID_ISSUER!r}: it is not from the lab PKI")
+    print(f"Smart-ID v3 certificate of {SID3_OK}: level {certificate.get('certificateLevel')}, names {SID_ISSUER}: issued by the lab PKI")
+
+
 def request_bytes(url):
     """Returns (status, content type, body bytes) of a GET."""
     try:
@@ -283,8 +349,9 @@ def trust_list_server(ns, tsl):
     print("a list that does not exist: 404")
 
 
-# What every component's metrics have in common, and what each adds (the READMEs of the four
-# repositories, "Metrics"). The Mobile-ID mock times its requests to the PKI from the first
+# What every component's metrics have in common, and what each adds (the READMEs of the five
+# repositories, "Metrics"). The Smart-ID v3 mock has no bound on its store and counts no open
+# poll, so it has one of the session names. The Mobile-ID mock times its requests to the PKI from the first
 # one on, which only an OK flow is sure to make.
 METRICS_COMMON = ("http_server_requests_seconds_bucket", "http_server_requests_seconds_count",
                   "process_cpu_seconds_total", "process_resident_memory_bytes")
@@ -333,13 +400,15 @@ def scrape_annotations(ns, what, chart, component=None):
     print(f"{what}: scraped at :{annotations['prometheus.io/port']}{annotations['prometheus.io/path']}")
 
 
-def metrics(ns, mid, sid, tsl, pki_http, pki_metrics, with_ok_flow):
+def metrics(ns, mid, sid, sid3, tsl, pki_http, pki_metrics, with_ok_flow):
     mock_pki = ("mock_pki_requests_seconds_count",)
     metrics_of("the mock", f"{mid}/metrics",
                METRICS_COMMON + METRICS_JVM + METRICS_SESSIONS + ("mock_sessions_evicted_total",)
                + (mock_pki if with_ok_flow else ()), f"{mid}/health")
     metrics_of("the Smart-ID mock", f"{sid}/prometheus",
                METRICS_COMMON + METRICS_JVM + METRICS_SESSIONS + mock_pki, f"{sid}/users")
+    metrics_of("the Smart-ID v3 mock", f"{sid3}/metrics",
+               METRICS_COMMON + METRICS_JVM + ("mock_sessions_live",) + mock_pki, f"{sid3}/health")
     metrics_of("the trust list server", f"{tsl}/actuator/prometheus", METRICS_COMMON + METRICS_JVM, f"{tsl}/lotl.xml")
     metrics_of("the PKI", f"{pki_metrics}/metrics", METRICS_COMMON + ("pki_identities_issued", "pki_ocsp_responder_up"),
                f"{pki_http}/trust/community-roots.pem")
@@ -347,6 +416,7 @@ def metrics(ns, mid, sid, tsl, pki_http, pki_metrics, with_ok_flow):
     scrape_annotations(ns, "the PKI", PKI_CHART)
     scrape_annotations(ns, "the Smart-ID mock", SID, "mock")
     scrape_annotations(ns, "the trust list server", TSL)
+    scrape_annotations(ns, "the Smart-ID v3 mock", SID3)
 
 
 def ok_flow(ns, mid, env, pki_management):
@@ -415,21 +485,24 @@ def main():
 
     step("the cluster")
     node, ns = node_host(), namespace()
-    for deployment in (PKI, MOCK, SID_STORE, SID, TSL):
+    for deployment in (PKI, MOCK, SID_STORE, SID, SID3, TSL):
         kubectl("--namespace", ns, "rollout", "status", f"deployment/{deployment}", "--timeout", "180s")
     mid = f"http://{node}:{node_port(ns, MOCK, 'http')}"
     sid = f"http://{node}:{node_port(ns, SID, 'http')}"
     pki_http = f"http://{node}:{node_port(ns, PKI, 'http')}"
     pki_management = f"http://{node}:{node_port(ns, PKI, 'management')}"
     pki_metrics = f"http://{node}:{node_port(ns, PKI, 'metrics')}"
+    sid3 = f"http://{node}:{node_port(ns, SID3, 'http')}"
     tsl = f"http://{node}:{node_port(ns, TSL, 'http')}"
     print(f"namespace {ns}; the mock at {mid}; the PKI at {pki_http} and {pki_management}; the Smart-ID mock at {sid}; "
-          f"the trust list server at {tsl}")
+          f"the Smart-ID v3 mock at {sid3}; the trust list server at {tsl}")
     env = mock_environment(ns)
+    sid3_env = mock_environment(ns, SID3, "the Smart-ID v3 mock")
     pod_is_sound(ns, "the mock", MOCK)
     pod_is_sound(ns, "the PKI", PKI_CHART)
     pod_is_sound(ns, "the Smart-ID mock", SID, "mock")
     pod_is_sound(ns, "the Smart-ID mock's store", SID, "redis")
+    pod_is_sound(ns, "the Smart-ID v3 mock", SID3)
     pod_is_sound(ns, "the trust list server", TSL)
 
     step("/health and /mid-api/version")
@@ -467,18 +540,23 @@ def main():
     step("the Smart-ID mock (API v2)")
     smart_id_mock(sid)
 
+    step("the Smart-ID v3 mock (API v3)")
+    smart_id_v3_mock(sid3, sid3_env)
+
     step("the trust list server")
     trust_list_server(ns, tsl)
 
     if with_ok_flow:
         step("OK flows with certificates of the lab PKI (--ok-flow)")
         ok_flow(ns, mid, env, pki_management)
+        step("the Smart-ID v3 mock's certificate from the lab PKI (--ok-flow)")
+        smart_id_v3_certificate(sid3, sid3_env)
     else:
         step("OK flows: SWITCHED OFF")
         print("Not run: the OK flows, the chain, OCSP and the profile of the certificate (--ok-flow).")
 
     step("metrics")
-    metrics(ns, mid, sid, tsl, pki_http, pki_metrics, with_ok_flow)
+    metrics(ns, mid, sid, sid3, tsl, pki_http, pki_metrics, with_ok_flow)
 
     print("\n== smoke: all checks passed" + ("" if with_ok_flow else " (the OK flows are switched off)"))
 

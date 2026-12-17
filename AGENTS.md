@@ -46,6 +46,15 @@ One chart, one Argo CD Application, one namespace (`test-government`, Pod Securi
   from Docker Hub. The Deployments are `sid-mock` and `sid-mock-redis`. `config.pki-url` points at the lab PKI: the
   mock signs with certificates the PKI issues (CA `community-eidq2024e`), and is restarted
   after the PKI's pod was replaced, as the Mobile-ID mock is.
+- **`smart-id-mock`**: the Smart-ID v3 mock's own chart (`../smart-id-mock/helm/smart-id-mock`)
+  as a `file://` dependency, beside the v2 mock: another program, with its own address and
+  accounts. Its image is built from that checkout's Dockerfile (`build-image --dockerfile`,
+  `devbox run push --sid3`; without the flag the last one stays) and pushed as
+  `test-government-lab:smart-id-mock-<tag>`. One Deployment, `smart-id-mock`: sessions are in
+  the pod's memory, there is no store. `pki.baseUrl` points at the lab PKI (CA
+  `community-eidq2024e` for a qualified account, `community-eidnq2021e` for a non-qualified
+  one); it is restarted after the PKI's pod was replaced, as the other mocks are. Nothing in
+  the lab follows a device link, so `DEVICE_LINK_BASE` stays the chart's default.
 - **`tsl-test-server`**: the trust list server's own chart
   (`../TSL-test-server/helm/tsl-test-server`) as a `file://` dependency, so the branch that is
   checked out there has to have the chart, with an image built from that checkout's Dockerfile
@@ -55,15 +64,16 @@ One chart, one Argo CD Application, one namespace (`test-government`, Pod Securi
   templates and keystores it names are put into the staged values by `scripts/stage-chart.sh`
   from `examples/` of the checkout. It signs with the repository's public example key.
 - **From the jail**: the kind node, `http://<cluster>-control-plane:<port>`: the mock on 30080
-  (`/mid-api`), the Smart-ID mock on 30666 (`/smart-id-rp/v2`, `/users`), the trust list server on 31083
+  (`/mid-api`), the Smart-ID mock on 30666 (`/smart-id-rp/v2`, `/users`), the Smart-ID v3 mock
+  on 30667 (`/smart-id-rp/v3`, `/admin/accounts`), the trust list server on 31083
   (`/lotl.xml`, `/EE_T.xml`), the PKI on 31080 (certificates, CRLs, trust bundles), 31081 (OCSP), 31082
   (management API, no authentication: it issues certificates and hands out their keys) and
   31084 (its metrics).
 - **Metrics**: each component serves the Prometheus text format, whatever the chart says: the
   mock at `/metrics`, the Smart-ID mock at `/prometheus`, the trust list server at
-  `/actuator/prometheus`, the PKI at `/metrics` on a port of its own. The lab sets
-  `metrics.podAnnotations.enabled` on all four; the cluster has no Prometheus, `smoke` reads
-  the endpoints.
+  `/actuator/prometheus`, the PKI at `/metrics` on a port of its own, the Smart-ID v3 mock at
+  `/metrics`. The lab sets `metrics.podAnnotations.enabled` on all five; the cluster has no
+  Prometheus, `smoke` reads the endpoints.
 - `values-kind.yaml` is the file the launcher's Application selects. `scripts/push.sh` stamps
   the build id into a staged copy (`.devbox/push/chart`): the chart's own files stay as they are.
 - `.devbox/` holds everything generated: staged charts, packages, the copy of the mock that
@@ -74,14 +84,15 @@ One chart, one Argo CD Application, one namespace (`test-government`, Pod Securi
 ```sh
 devbox run ci              # check-scripts, the documentation check, the secret scan: what the repository's CI runs
 devbox run check-scripts   # bash -n, shellcheck, py_compile of scripts/
-devbox run lint            # stage the chart (the four charts, the trust list server's files), helm lint --strict, kubeconform -strict
+devbox run lint            # stage the chart (the five charts, the trust list server's files), helm lint --strict, kubeconform -strict
 devbox run push            # lint, build the mock's jar, build-image: image + chart under one build id
 devbox run push --pki      # the same, and the PKI's image from its Dockerfile first
 devbox run push --tsl      # the same, and the trust list server's image from its Dockerfile first
 devbox run push --sid      # the same, and the Smart-ID mock's image from its Dockerfile first
+devbox run push --sid3     # the same, and the Smart-ID v3 mock's image from its Dockerfile first
 devbox run sync            # argocd app sync, then wait for that chart version, synced and healthy
-devbox run smoke           # health, version, failure accounts, the PKI's endpoints, the Smart-ID mock, the trust lists, the metrics of all four
-devbox run smoke --ok-flow # also the OK flows, chain, OCSP, CertificateProfileSpec
+devbox run smoke           # health, version, failure accounts, the PKI's endpoints, the two Smart-ID mocks, the trust lists, the metrics of all five
+devbox run smoke --ok-flow # also the OK flows, chain, OCSP, CertificateProfileSpec, a certificate of the Smart-ID v3 mock
 devbox run standards-fetch # the reference documents into /workspace/notes/reference/standards
 devbox run build-mid       # only the mock's jar, in a copy under .devbox/ (push does this itself)
 devbox run build-id        # print the build id a push would stamp: the version of the mock, the time, the lab's state
@@ -101,7 +112,7 @@ calls SK's DEMO service, and nothing may.
 - `devbox run ci` is the gate, here and in the repository's CI (`.github/workflows/ci.yml` calls
   the organisation's shared job): the scripts parse and pass shellcheck, every path and every
   `devbox run …` the markdown names exists, every script of `devbox.json` is written about
-  here, and gitleaks finds no secret. The chart lint is not in it: it needs the four checkouts
+  here, and gitleaks finds no secret. The chart lint is not in it: it needs the five checkouts
   beside this directory, which CI does not have.
 - Its owners push to `main` directly: that is their bypass of the organisation's ruleset, and
   nobody else's. An agent changes files here and says so; committing and pushing the lab are
@@ -145,7 +156,7 @@ organisation's own `.github` repository.
 |---|---|---|
 | `mobile-id-mock` | `main` | Mobile-ID mock; every merge to `main` that passes its gates is a release: image `vx.y.z` and chart `x.y.z` on ghcr.io, no git tag |
 | `SID-mock` | `master` | Smart-ID RP API **v2** mock. No new work; nobody maintains it, it gets fixed if it breaks for someone still using it |
-| `smart-id-mock` | `develop` | Smart-ID RP API v3 mock; `main` holds only the licence, the code is on `develop`. Has its own `CLAUDE.md` |
+| `smart-id-mock` | `main` | Smart-ID RP API v3 mock; runs in the lab beside the v2 mock (`SID-mock`). Has its own `CLAUDE.md` |
 | `ee-eid-test-pki` | `main` | Test PKI; has its own `CLAUDE.md` |
 | `TSL-test-server` | `main` | Trust list server; no ruleset on `main` yet, so nothing but a pull request goes there |
 | `mock-ocsp` | `master` | |

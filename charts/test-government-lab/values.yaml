@@ -82,6 +82,36 @@ sid-mock:
     # the same address from outside the pod.
     enabled: false
 
+# Test-Government/smart-id-mock (Smart-ID relying party API v3) from its own chart
+# (helm/smart-id-mock in the checkout next to this lab), beside the v2 mock above: the two are
+# different programs with different addresses and accounts. The keys are that chart's: its
+# README and values.yaml are the reference. It keeps its sessions in the pod's memory, so it has
+# no store. The chart's default image tag is its appVersion: values-kind.yaml names the image
+# the lab builds.
+smart-id-mock:
+  enabled: true
+  # The Service and Deployment name, whatever the release is called.
+  fullnameOverride: smart-id-mock
+  pki:
+    # The PKI's management API in the same namespace: the mock takes every user's certificate
+    # and key from it (CA community-eidq2024e for a qualified account, community-eidnq2021e
+    # for a non-qualified one). Restart the mock after the PKI's pod was replaced: it keeps
+    # what it fetched.
+    baseUrl: http://eid-test-pki:8082
+  # config.DEVICE_LINK_BASE stays the chart's default, which names no address of the cluster:
+  # nothing in the lab follows a device link.
+  metrics: *scraped
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  tests:
+    # Not rendered, for the reason given at mobile-id-mock.tests above. scripts/smoke.py asks
+    # the same addresses from outside the pod.
+    enabled: false
+
 # Test-Government/TSL-test-server from its own chart (helm/tsl-test-server in the checkout next
 # to this lab): trust lists made from templates and signed when the pod starts. The keys are
 # that chart's: its README and values.yaml are the reference. It has no default image tag:

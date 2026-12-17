@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes the copy of the lab chart that the lint reads and the push packages, in <dest>: the
-# chart as it is in charts/test-government-lab, with the charts of the PKI, the two mocks and the
+# chart as it is in charts/test-government-lab, with the charts of the PKI, the three mocks and the
 # trust list server packaged into charts/ (helm dependency update, from the checkouts Chart.yaml
 # names), and with the files the trust list server's configuration names (values.yaml,
 # tsl-test-server.config) written into the copy's values.yaml from examples/ of its checkout

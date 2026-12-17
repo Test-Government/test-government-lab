@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pushes one lab build to the stack registry through the launcher's build sidecar: the PKI's
-# image, the trust list server's image, the Smart-ID mock's image, the mock's image and the lab
-# chart.
+# image, the trust list server's image, the images of the two Smart-ID mocks, the mock's image
+# and the lab chart.
 #
 #   push.sh               builds the mock's jar (scripts/build-mid.sh) and hands jar + chart to
 #                         the sidecar: image mobile-id-mock:<id>, chart test-government-lab <id>
@@ -24,10 +24,15 @@
 #                         of the SID-mock checkout ($SID_HOME), the same way and under the
 #                         lab's own name, as test-government-lab:sid-mock-dev.<UTC time>.g<commit>[.dirty]
 #                         (.devbox/state/sid-image-tag, or SID_IMAGE_TAG).
+#   --sid3                with either: also builds the Smart-ID v3 mock's image from the
+#                         Dockerfile of the smart-id-mock checkout ($SID3_HOME), the same way
+#                         and under the lab's own name, as
+#                         test-government-lab:smart-id-mock-dev.<UTC time>.g<commit>[.dirty]
+#                         (.devbox/state/sid3-image-tag, or SID3_IMAGE_TAG).
 #
 # The chart is staged (scripts/stage-chart.sh: the PKI's chart and the mock's from their
 # checkouts) and has to pass the gate (scripts/lint.sh). The build id is then stamped into the
-# staged copy as Chart.yaml's version, and the four image tags into its values-kind.yaml, and
+# staged copy as Chart.yaml's version, and the five image tags into its values-kind.yaml, and
 # that copy is packaged into .devbox/charts/. The chart's own files are not changed. Every call
 # makes a new id, so every push is a chart version Argo CD has not cached; `devbox run sync`
 # deploys it.
@@ -36,14 +41,15 @@
 # image from a Dockerfile, with a Docker daemon; without them it stops before anything is built.
 set -euo pipefail
 lab=$(cd "$(dirname "$0")/.." && pwd)
-mode=full build_pki=false build_tsl=false build_sid=false
+mode=full build_pki=false build_tsl=false build_sid=false build_sid3=false
 for argument in "$@"; do
   case $argument in
     --chart-only) mode=chart-only ;;
     --pki) build_pki=true ;;
     --tsl) build_tsl=true ;;
     --sid) build_sid=true ;;
-    *) echo "usage: push.sh [--chart-only] [--pki] [--tsl] [--sid]" >&2; exit 2 ;;
+    --sid3) build_sid3=true ;;
+    *) echo "usage: push.sh [--chart-only] [--pki] [--tsl] [--sid] [--sid3]" >&2; exit 2 ;;
   esac
 done
 [ -n "${STACK_BUILD_DIR:-}" ] \
@@ -56,10 +62,13 @@ tsl_tag="${TSL_IMAGE_TAG:-$(cat "$state/tsl-image-tag" 2> /dev/null || true)}"
 [ -n "$tsl_tag" ] || build_tsl=true
 sid_tag="${SID_IMAGE_TAG:-$(cat "$state/sid-image-tag" 2> /dev/null || true)}"
 [ -n "$sid_tag" ] || build_sid=true
+sid3_tag="${SID3_IMAGE_TAG:-$(cat "$state/sid3-image-tag" 2> /dev/null || true)}"
+[ -n "$sid3_tag" ] || build_sid3=true
 if [ $build_pki = true ]; then pki="${PKI_HOME:?set PKI_HOME (devbox env): the ee-eid-test-pki checkout}"; fi
 if [ $build_tsl = true ]; then tsl="${TSL_HOME:?set TSL_HOME (devbox env): the TSL-test-server checkout}"; fi
 if [ $build_sid = true ]; then sid="${SID_HOME:?set SID_HOME (devbox env): the SID-mock checkout}"; fi
-if [ $build_pki = true ] || [ $build_tsl = true ] || [ $build_sid = true ]; then
+if [ $build_sid3 = true ]; then sid3="${SID3_HOME:?set SID3_HOME (devbox env): the smart-id-mock checkout}"; fi
+if [ $build_pki = true ] || [ $build_tsl = true ] || [ $build_sid = true ] || [ $build_sid3 = true ]; then
   [ -n "${DOCKER_HOST:-}" ] \
     || { echo "push: an image is built from its Dockerfile, and this session has no Docker daemon (DOCKER_HOST is empty; the session card says so). Nothing was pushed." >&2; exit 1; }
 fi
@@ -93,6 +102,12 @@ if [ $build_sid = true ]; then
   build-image --dockerfile "$sid/Dockerfile" "$sid" --name test-government-lab --tag "$sid_tag"
   printf '%s\n' "$sid_tag" > "$state/sid-image-tag"
 fi
+if [ $build_sid3 = true ]; then
+  sid3_tag=smart-id-mock-$(checkout_tag "$sid3")
+  echo "push: Smart-ID v3 mock image tag $sid3_tag"
+  build-image --dockerfile "$sid3/Dockerfile" "$sid3" --name test-government-lab --tag "$sid3_tag"
+  printf '%s\n' "$sid3_tag" > "$state/sid3-image-tag"
+fi
 if [ "$mode" = full ]; then
   jar=$("$lab/scripts/build-mid.sh")
   tag=$id
@@ -105,6 +120,7 @@ yq -i ".ee-eid-test-pki.image.tag = \"$pki_tag\"" "$staged/values-kind.yaml"
 yq -i ".mobile-id-mock.image.tag = \"$tag\"" "$staged/values-kind.yaml"
 yq -i ".tsl-test-server.image.tag = \"$tsl_tag\"" "$staged/values-kind.yaml"
 yq -i ".sid-mock.image.tag = \"$sid_tag\"" "$staged/values-kind.yaml"
+yq -i ".smart-id-mock.image.tag = \"$sid3_tag\"" "$staged/values-kind.yaml"
 helm template test-government-lab "$staged" -f "$staged/values-kind.yaml" > /dev/null   # the stamped copy renders
 pkg=$(helm package "$staged" -d "$lab/.devbox/charts" | sed 's/.*: //')
 [ -f "$pkg" ] || { echo "push: helm package produced no file" >&2; exit 1; }
@@ -118,4 +134,4 @@ else
   build-image --chart "$pkg"
 fi
 printf '%s\n' "$id" > "$state/chart-version"
-echo "push: pushed chart test-government-lab $id with mobile-id-mock:$tag, ee-eid-test-pki:$pki_tag, test-government-lab:$tsl_tag and test-government-lab:$sid_tag. Next: devbox run sync"
+echo "push: pushed chart test-government-lab $id with mobile-id-mock:$tag, ee-eid-test-pki:$pki_tag, test-government-lab:$tsl_tag, test-government-lab:$sid_tag and test-government-lab:$sid3_tag. Next: devbox run sync"

@@ -62,6 +62,20 @@ sid-mock:
     type: NodePort
     nodePort: 30666
 
+smart-id-mock:
+  image:
+    # Built from the Dockerfile of the smart-id-mock checkout in the session's Docker daemon
+    # and pushed to the stack registry by the launcher's build sidecar, under the lab's own
+    # name with a tag that says what it is (smart-id-mock-…), as the v2 mock's image is. The
+    # tag is the one scripts/push.sh stamps here in the copy it packages. The chart refuses to
+    # render the placeholder.
+    repository: jail-test-government-registry:5000/test-government-lab
+    tag: set-by-push
+  service:
+    # http://<cluster>-control-plane:30667/smart-id-rp/v3/ from the jail.
+    type: NodePort
+    nodePort: 30667
+
 tsl-test-server:
   image:
     # Built from the Dockerfile of the TSL-test-server checkout in the session's Docker daemon
