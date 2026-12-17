@@ -19,6 +19,7 @@
     "PKI_HOME": "$PWD/../ee-eid-test-pki",
     "TSL_HOME": "$PWD/../TSL-test-server",
     "SID_HOME": "$PWD/../SID-mock",
+    "SID3_HOME": "$PWD/../smart-id-mock",
     "LAB_APP":  "test-government-lab"
   },
   "shell": {

@@ -5,8 +5,8 @@
 #   helm lint --strict   and   helm template | kubeconform -strict
 # two ways: the defaults (values.yaml alone) and the Argo CD rendering (values-kind.yaml, the
 # file the launcher's Application selects). Then it checks what no schema knows: each
-# placeholder image tag is refused, the pods of the PKI, of the Smart-ID mock and of the trust
-# list server ask for no root and no capability, and no rendered
+# placeholder image tag is refused, the pods of the PKI, of the two Smart-ID mocks and of the
+# trust list server ask for no root and no capability, and no rendered
 # object is larger than Argo CD's client-side apply can carry (262144 bytes in an annotation).
 # KUBE_VERSION (default 1.35.0) is the Kubernetes version for helm's capabilities and for
 # kubeconform's schemas, which kubeconform downloads once into .devbox/kubeconform-cache.
@@ -20,11 +20,13 @@ kube="${KUBE_VERSION:-1.35.0}"
 cache="$lab/.devbox/kubeconform-cache"; out="$lab/.devbox/lint/rendered"; mkdir -p "$cache" "$out"
 release=test-government-lab; namespace=test-government
 # values-kind.yaml carries the placeholders scripts/push.sh stamps; the charts of the PKI, the
-# trust list server and the Smart-ID mock have no default tag at all.
+# trust list server and the Smart-ID v2 mock have no default tag at all. The Smart-ID v3 mock's
+# chart has one (its appVersion), so the defaults render without a tag for it.
 pki_tag=(--set-string ee-eid-test-pki.image.tag=lint)
 mid_tag=(--set-string mobile-id-mock.image.tag=lint)
 tsl_tag=(--set-string tsl-test-server.image.tag=lint)
 sid_tag=(--set-string sid-mock.image.tag=lint)
+sid3_tag=(--set-string smart-id-mock.image.tag=lint)
 rc=0
 
 variant() { # <label> <file name> [helm arguments…]
@@ -39,12 +41,12 @@ variant() { # <label> <file name> [helm arguments…]
   fi
 }
 variant "defaults" defaults "${pki_tag[@]}" "${tsl_tag[@]}" "${sid_tag[@]}"
-variant "values-kind.yaml, as Argo CD renders it" kind -f "$staged/values-kind.yaml" "${pki_tag[@]}" "${mid_tag[@]}" "${tsl_tag[@]}" "${sid_tag[@]}"
+variant "values-kind.yaml, as Argo CD renders it" kind -f "$staged/values-kind.yaml" "${pki_tag[@]}" "${mid_tag[@]}" "${tsl_tag[@]}" "${sid_tag[@]}" "${sid3_tag[@]}"
 
 echo "== the placeholder image tags are refused"
-for missing in pki_tag mid_tag tsl_tag sid_tag; do
+for missing in pki_tag mid_tag tsl_tag sid_tag sid3_tag; do
   given=()
-  for name in pki_tag mid_tag tsl_tag sid_tag; do
+  for name in pki_tag mid_tag tsl_tag sid_tag sid3_tag; do
     declare -n one=$name
     [ "$name" = "$missing" ] || given+=("${one[@]}")
   done
@@ -56,8 +58,8 @@ for missing in pki_tag mid_tag tsl_tag sid_tag; do
   fi
 done
 
-echo "== the pods of the PKI, the Smart-ID mock, its store and the trust list server: not root, no capability, read-only root"
-for deployment in eid-test-pki sid-mock sid-mock-redis tsl-test-server; do
+echo "== the pods of the PKI, the Smart-ID v2 mock, its store, the Smart-ID v3 mock and the trust list server: not root, no capability, read-only root"
+for deployment in eid-test-pki sid-mock sid-mock-redis smart-id-mock tsl-test-server; do
   pod=$(yq -o=json -I=0 '.' "$out/kind.yaml" | jq -s -c --arg name "$deployment" '[.[] | select(.kind == "Deployment" and .metadata.name == $name)][0].spec.template.spec')
   jq -e '.securityContext.runAsNonRoot == true
          and (.containers | length) == 1

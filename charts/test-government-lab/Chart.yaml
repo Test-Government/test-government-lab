@@ -1,9 +1,9 @@
 apiVersion: v2
 name: test-government-lab
 description: >-
-  The test-government stack on its kind cluster: ee-eid-test-pki, mobile-id-mock, sid-mock and
-  tsl-test-server, each from its own chart in the checkout next to this lab, with images the
-  lab builds from those checkouts. Lab only, never published.
+  The test-government stack on its kind cluster: ee-eid-test-pki, mobile-id-mock, sid-mock,
+  smart-id-mock and tsl-test-server, each from its own chart in the checkout next to this lab,
+  with images the lab builds from those checkouts. Lab only, never published.
 type: application
 # scripts/push.sh stamps a build id over this in the copy it packages: Argo CD caches a chart by
 # version, so every push is a version of its own.
@@ -23,6 +23,10 @@ dependencies:
     version: ">=0.0.0-0"
     repository: file://../../../SID-mock/helm/sid-mock
     condition: sid-mock.enabled
+  - name: smart-id-mock
+    version: ">=0.0.0-0"
+    repository: file://../../../smart-id-mock/helm/smart-id-mock
+    condition: smart-id-mock.enabled
   - name: tsl-test-server
     version: ">=0.0.0-0"
     repository: file://../../../TSL-test-server/helm/tsl-test-server
