@@ -12,8 +12,8 @@ rules of the container a session runs in (tokens, git, no client facts in reposi
 
 - **This directory's `devbox.json` is also the lab's toolchain**: helm, kubeconform, yq and
   shellcheck for the lab chart and scripts, a JDK 25 for the mock's jar, kubectl and argocd for
-  the kind cluster, the docker CLI for the session's Docker daemon. `devbox run ci`, `devbox run lint`
-  and `devbox run check-scripts` need no cluster.
+  the kind cluster, the docker CLI for the session's Docker daemon, crane to read ghcr.io.
+  `devbox run ci`, `devbox run lint` and `devbox run check-scripts` need no cluster.
 - **The lab deploys through the launcher's kind mechanism, when the session has it.** The
   session card must show all three, or nothing can be deployed and nothing may be claimed to
   run: **kubectl (kind)** with a token, **build-image** with the names `ee-eid-test-pki`,
@@ -94,6 +94,7 @@ devbox run sync            # argocd app sync, then wait for that chart version, 
 devbox run smoke           # health, version, failure accounts, the PKI's endpoints, the two Smart-ID mocks, the trust lists, the metrics of all five
 devbox run smoke --ok-flow # also the OK flows, chain, OCSP, CertificateProfileSpec, a certificate of the Smart-ID v3 mock
 devbox run standards-fetch # the reference documents into /workspace/notes/reference/standards
+devbox run repo-state      # where a repository stands: checkout, pull requests, a bot's merged and stuck updates, runs, what is published and what is not
 devbox run build-mid       # only the mock's jar, in a copy under .devbox/ (push does this itself)
 devbox run build-id        # print the build id a push would stamp: the version of the mock, the time, the lab's state
 devbox run app-wait        # wait for the Application to be synced and healthy (sync does this itself)
@@ -149,6 +150,18 @@ organisation's own `.github` repository.
   `org-github/ROADMAP.md` describes; `mobile-id-mock` and `org-github` have theirs. A repository
   without one has no toolchain yet: that is the work, not a mismatch. Nothing is installed
   globally.
+
+### Maintaining a repository
+
+`/maintain [repository]` (`.claude/skills/maintain/SKILL.md`) is the pass over a repository
+that has been left alone: it starts from `devbox run repo-state <repository>`
+(`scripts/repo-state.py`, mobile-id-mock without a name), which reads the checkout, GitHub and
+ghcr.io and marks with `!` what somebody should look at. It changes nothing. A green `publish`
+run that published nothing and merges that are in no published version are what it is for.
+Where Renovate's pull requests merge by themselves (mobile-id-mock), the pass is also their
+reader: it reads each merged update with its release notes, after the fact, and leaves on the
+pull request the label `read` and a comment with what the reading came to, so that anybody's
+pass goes on where the last one stopped.
 
 ### Repositories
 

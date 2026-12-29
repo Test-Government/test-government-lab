@@ -39,6 +39,71 @@
         }
       }
     },
+    "crane@0.22.1": {
+      "last_modified": "2026-12-26T05:38:13Z",
+      "resolved": "github:NixOS/nixpkgs/dc6ea0273c338051f4e9a3cbfc6f6525e1a04aa0#crane",
+      "source": "devbox-search",
+      "version": "0.22.1",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "crane",
+              "path": "/nix/store/0f1ax3sa9mmq9dy5y4zl0a3x2crfkyva-go-containerregistry-0.22.1-crane",
+              "default": true
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/173dmmsxv6s0327nxwgkn0ivf1s1h5j4-go-containerregistry-0.22.1",
+              "default": true
+            },
+            {
+              "name": "gcrane",
+              "path": "/nix/store/4m465dxm1q5pv9w6dv7cr9my6fs8zzmv-go-containerregistry-0.22.1-gcrane"
+            }
+          ],
+          "store_path": "/nix/store/0f1ax3sa9mmq9dy5y4zl0a3x2crfkyva-go-containerregistry-0.22.1-crane"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "crane",
+              "path": "/nix/store/0npwyq8ffhj755sxiv1z3sp5zxxj79ab-go-containerregistry-0.22.1-crane",
+              "default": true
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/9mbh0czdqi4zgms5kk1i249qyv5s28bf-go-containerregistry-0.22.1",
+              "default": true
+            },
+            {
+              "name": "gcrane",
+              "path": "/nix/store/j8g99pwh9prrwqmzvmwcl58xm32y8cl2-go-containerregistry-0.22.1-gcrane"
+            }
+          ],
+          "store_path": "/nix/store/0npwyq8ffhj755sxiv1z3sp5zxxj79ab-go-containerregistry-0.22.1-crane"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "crane",
+              "path": "/nix/store/m4zig7r1r7kaqy7r8d3dkgqgqw1051yx-go-containerregistry-0.22.1-crane",
+              "default": true
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/4rsa9nw5hxan3p6jjdxzvbpzvhals8b8-go-containerregistry-0.22.1",
+              "default": true
+            },
+            {
+              "name": "gcrane",
+              "path": "/nix/store/mcpbj6z7q2i4y1dbfsgi4w47sqw2rdh5-go-containerregistry-0.22.1-gcrane"
+            }
+          ],
+          "store_path": "/nix/store/m4zig7r1r7kaqy7r8d3dkgqgqw1051yx-go-containerregistry-0.22.1-crane"
+        }
+      }
+    },
     "docker-client@29.9.3": {
       "last_modified": "2026-11-30T15:28:41Z",
       "resolved": "github:NixOS/nixpkgs/19160084b0cc42000496021458929aa1b5c34f81#docker-client",
